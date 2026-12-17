@@ -32,3 +32,20 @@ The first usable version of Blood Donor Finder will include:
 3. **Donor Search:** Requesters can search for donors using blood group and city.
 4. **Contact Request:** Requesters can send blood donation requests to compatible donors.
 5. **Request Approval:** Donors can approve or decline incoming requests.
+
+## Database Schema
+
+### Table: `profiles`
+
+Stores donor profile information.
+
+| Column | Type | Description | Visibility |
+|---|---|---|---|
+| id | UUID | Unique user ID linked to Supabase Auth | PRIVATE |
+| full_name | TEXT | Donor's full name | PUBLIC |
+| blood_group | TEXT | Donor's blood group | PUBLIC |
+| age | INTEGER | Donor's age | PRIVATE |
+| weight_kg | NUMERIC(5,2) | Donor's weight | PRIVATE |
+| city | TEXT | Donor's city | PUBLIC |
+| available_to_donate | BOOLEAN | Donor's availability | PUBLIC |
+| created_at | TIMESTAMPTZ | Profile creation timestamp | PRIVATE |
