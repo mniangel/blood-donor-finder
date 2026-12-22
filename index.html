@@ -213,14 +213,31 @@ async function loadProfile(){const uid=auth.user.id;prof.loading=true;prof.loade
  catch(e){if(same(uid))say(prof,'Could not load your profile: '+friendly(e),'er')}
  finally{if(same(uid)){prof.loading=false;render()}}}
 
-const validateProfile=d=>{const e=[],age=Number(d.age),wt=Number(d.weight_kg),n=d.full_name.trim().length,c=d.city.trim().length,p=d.phone.trim().length;
- if(n<2||n>100)e.push('Enter your full name (2–100 characters).');
- if(!BG.includes(d.blood_group))e.push('Choose your blood group.');
- if(c<2||c>100)e.push('Enter your city (2–100 characters).');
-  if(p>20)e.push('Phone number must be 20 characters or fewer.');
- if(d.age===''||!Number.isInteger(age)||age<18||age>120)e.push('Age must be a whole number from 18 to 120.');
- if(d.weight_kg===''||!isFinite(wt)||wt<30||wt>300)e.push('Weight must be between 30 and 300 kg.');
- return e};
+const validateProfile=d=>{
+  const e=[];
+  const age=Number(d.age);
+  const wt=Number(d.weight_kg);
+
+  if(d.full_name.trim().length<2||d.full_name.trim().length>100)
+    e.push('Enter your full name (2–100 characters).');
+
+  if(!BG.includes(d.blood_group))
+    e.push('Choose your blood group.');
+
+  if(d.city.trim().length<2||d.city.trim().length>100)
+    e.push('Enter your city (2–100 characters).');
+
+  if(!d.phone.trim()||d.phone.trim().length>20)
+    e.push('Enter your phone number (maximum 20 characters).');
+
+  if(d.age===''||!Number.isInteger(age)||age<18||age>65)
+    e.push('Age must be a whole number from 18 to 65.');
+
+  if(d.weight_kg===''||!Number.isFinite(wt)||wt<45||wt>300)
+    e.push('Weight must be between 45 and 300 kg.');
+
+  return e;
+};
 
 async function saveProfile(){if(prof.saving||!auth.user||!sb)return;const d=prof.draft,errs=validateProfile(d);
  if(errs.length){say(prof,errs.join(' '),'er');render();return}
@@ -282,12 +299,16 @@ ${msgBox(auth)}<button class="btn w" type="submit"${auth.busy?' disabled':''}>${
 const cloudForm=()=>{const d=prof.draft,dis=prof.loading||prof.saving?' disabled':'';
  return`<div class="k">Donor</div><h1>My donor profile</h1><p class="sub">Saved to your account in Supabase. Only you can read or change it.</p>
 <div class="card">${prof.loading?'<p class="mu">Loading your profile…</p>':prof.loaded&&!prof.row?'<p class="mu">No profile yet — fill this in and save to create it.</p>':''}
-<form data-form="profile" novalidate><label class="f" for="cn">Full name</label><input id="cn" type="text" autocomplete="name" maxlength="100" data-s="cp" data-f="full_name" value="${E(d.full_name)}"${dis}>
-<label class="f">Blood group</label><div class="g4">${BG.map(b=>`<button type="button" class="ch${d.blood_group===b?' on':''}" data-a="cbg" data-v="${b}"${dis}>${b}</button>`).join('')}</div>
-<label class="f" for="cc">City</label><input id="cc" type="text" autocomplete="address-level2" maxlength="100" data-s="cp" data-f="city" value="${E(d.city)}"${dis}>
-<label class="f" for="cphone">Phone number</label><input id="cphone" type="text" inputmode="tel" autocomplete="tel" maxlength="20" data-s="cp" data-f="phone" value="${E(d.phone)}"${dis}>
+<form data-form="profile" novalidate><label class="f" for="cn">Full name</label><input id="cn" type="text" autocomplete="name" maxlength="100" required data-s="cp" data-f="full_name" value="${E(d.full_name)}"${dis}>
+<label class="f" for="cbg">Blood group</label>
+<select id="cbg" data-s="cp" data-f="blood_group" required${dis}>
+  <option value="">Select blood group</option>
+  ${['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(b=>`<option value="${b}"${d.blood_group===b?' selected':''}>${b}</option>`).join('')}
+</select>
+<label class="f" for="cc">City</label><input id="cc" type="text" autocomplete="address-level2" maxlength="100" required data-s="cp" data-f="city" value="${E(d.city)}"${dis}>
+<label class="f" for="cphone">Phone number</label><input id="cphone" type="text" inputmode="tel" autocomplete="tel" maxlength="20" required data-s="cp" data-f="phone" value="${E(d.phone)}"${dis}>
 <div class="sw"><b class="gr">Available to donate</b><label class="tg"><input type="checkbox" data-s="cp" data-f="available_to_donate"${d.available_to_donate?' checked':''}${dis} aria-label="Available to donate"><span></span></label></div>
-<div class="two"><div><label class="f" for="ca">Age (years)</label><input id="ca" type="number" min="18" max="120" step="1" data-s="cp" data-f="age" value="${E(d.age)}"${dis}></div><div><label class="f" for="cw">Weight (kg)</label><input id="cw" type="number" min="30" max="300" step="0.1" data-s="cp" data-f="weight_kg" value="${E(d.weight_kg)}"${dis}></div></div>
+<div class="two"><div><label class="f" for="ca">Age (years)</label><input id="ca" type="number" min="18" max="120" step="1" data-s="cp" data-f="age" value="${E(d.age)}"${dis}></div><div><label class="f" for="cw">Weight (kg)</label><input id="cw" type="number" min="45" max="300" step="0.1" required data-s="cp" data-f="weight_kg" value="${E(d.weight_kg)}"${dis}></div></div>
 ${msgBox(prof)}<button class="btn w" type="submit"${dis}>${prof.saving?'Saving…':prof.row?'Update profile':'Save profile'}</button></form></div>
 <div class="card"><p class="mu">Your name, blood group, city, phone, age, weight and availability are saved to your own Supabase profile. Requests, donor matching, emergency alerts and the dashboard still use demo-only sample data.</p></div>`};
 V.donor=()=>{
@@ -301,7 +322,20 @@ if(sb){sb.auth.onAuthStateChange(onAuth);setTimeout(()=>{if(!auth.ready){auth.re
 if(/error_description=/.test(bootHash)){const p=new URLSearchParams(bootHash.slice(1));say(auth,'Sign-in link problem: '+(p.get('error_description')||'the link is invalid or expired')+'. Log in again or request a new link.','er');history.replaceState(null,'',location.pathname+location.search+'#account')}
 // ================= end Supabase =================
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(t&&t.tagName!=='SELECT'&&A[t.dataset.a])A[t.dataset.a](t.dataset)});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.a==='view'){S.viewer=+t.value;save();loadDD();render()}});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.s==='cp'&&t.dataset.f){
+    prof.draft[t.dataset.f]=t.value;
+    say(prof,'','');
+    return;
+  }
+  if(t.dataset.a==='view'){
+    S.viewer=+t.value;
+    save();
+    loadDD();
+    render();
+  }
+});
 document.addEventListener('input',e=>{const t=e.target,f=t.dataset.f;if(!f)return;
 const v=t.type==='checkbox'?t.checked:t.type==='number'?(t.value===''?0:+t.value):t.value;
 if(t.dataset.s==='acc'){auth[f]=v;return}if(t.dataset.s==='cp'){prof.draft[f]=v;return}if(t.dataset.s==='rq'){rq[f]=v;rq.err='';const er=$('.er');if(er)er.remove();if(f==='sos')render()}
