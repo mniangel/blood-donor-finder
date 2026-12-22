@@ -183,13 +183,13 @@ reset:()=>{S=fresh();rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''};loadDD
 // Only the publishable key is used here. It is safe in browsers because Row Level Security on
 // public.profiles (not secrecy of the key) protects the data. Never put a service-role key in this file.
 const SUPABASE_URL='https://ebhslafpubaazgveazhm.supabase.co',SUPABASE_KEY='sb_publishable_0z2wSTr11el8-SE9j8TEAg_3J9dVEa1';
-const PCOLS='id,full_name,blood_group,age,weight_kg,city'; // the 6 known columns only - never select('*')
+const PCOLS='id,full_name,blood_group,age,weight_kg,city,phone,available_to_donate'; // select only the columns used by this profile
 const bootHash=location.hash; // read before supabase-js consumes auth tokens/errors from the URL
 let sb=null;
 try{if(window.supabase&&window.supabase.createClient)sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})}
 catch(e){console.warn('Supabase client could not be created; running in demo mode only.')}
 const auth={user:null,ready:!sb,mode:'login',email:'',pw:'',pw2:'',busy:false,msg:'',kind:''};
-const blankDraft={full_name:'',blood_group:'',city:'',age:'',weight_kg:''};
+const blankDraft={full_name:'',blood_group:'',city:'',age:'',weight_kg:'',phone:'',available_to_donate:false};
 const prof={loading:false,saving:false,loaded:false,row:null,draft:{...blankDraft},msg:'',kind:''};
 let dmode=null; // which donor tab is open once logged in: 'cloud' | 'demo'
 const say=(o,m,k)=>{o.msg=m;o.kind=k};
@@ -203,7 +203,7 @@ const friendly=e=>{const m=(e&&e.message)||'Something went wrong.',c=e&&e.code;
  if(c==='42501'||/row-level security/i.test(m))return'The database refused this change (row-level security). Make sure you are logged in.';
  if(c==='PGRST116')return'Your profile could not be updated (no matching row, or permission denied).';
  return m};
-const toDraft=r=>({full_name:(r&&r.full_name)||'',blood_group:(r&&r.blood_group)||'',city:(r&&r.city)||'',age:r&&r.age!=null?String(r.age):'',weight_kg:r&&r.weight_kg!=null?String(r.weight_kg):''});
+const toDraft=r=>({full_name:(r&&r.full_name)||'',blood_group:(r&&r.blood_group)||'',city:(r&&r.city)||'',age:r&&r.age!=null?String(r.age):'',weight_kg:r&&r.weight_kg!=null?String(r.weight_kg):'',phone:(r&&r.phone)||'',available_to_donate:!!(r&&r.available_to_donate)});
 const same=uid=>auth.user&&auth.user.id===uid; // ignore async results that arrive after logout / user switch
 
 async function loadProfile(){const uid=auth.user.id;prof.loading=true;prof.loaded=false;say(prof,'','');render();
@@ -213,17 +213,18 @@ async function loadProfile(){const uid=auth.user.id;prof.loading=true;prof.loade
  catch(e){if(same(uid))say(prof,'Could not load your profile: '+friendly(e),'er')}
  finally{if(same(uid)){prof.loading=false;render()}}}
 
-const validateProfile=d=>{const e=[],age=Number(d.age),wt=Number(d.weight_kg),n=d.full_name.trim().length,c=d.city.trim().length;
+const validateProfile=d=>{const e=[],age=Number(d.age),wt=Number(d.weight_kg),n=d.full_name.trim().length,c=d.city.trim().length,p=d.phone.trim().length;
  if(n<2||n>100)e.push('Enter your full name (2–100 characters).');
  if(!BG.includes(d.blood_group))e.push('Choose your blood group.');
  if(c<2||c>100)e.push('Enter your city (2–100 characters).');
+  if(p>20)e.push('Phone number must be 20 characters or fewer.');
  if(d.age===''||!Number.isInteger(age)||age<18||age>120)e.push('Age must be a whole number from 18 to 120.');
  if(d.weight_kg===''||!isFinite(wt)||wt<30||wt>300)e.push('Weight must be between 30 and 300 kg.');
  return e};
 
 async function saveProfile(){if(prof.saving||!auth.user||!sb)return;const d=prof.draft,errs=validateProfile(d);
  if(errs.length){say(prof,errs.join(' '),'er');render();return}
- const uid=auth.user.id,vals={full_name:d.full_name.trim(),blood_group:d.blood_group,city:d.city.trim(),age:Number(d.age),weight_kg:Number(d.weight_kg)};
+ const uid=auth.user.id,vals={full_name:d.full_name.trim(),blood_group:d.blood_group,city:d.city.trim(),age:Number(d.age),weight_kg:Number(d.weight_kg),phone:d.phone.trim(),available_to_donate:!!d.available_to_donate};
  prof.saving=true;say(prof,'','');render();
  try{ // the row id is ALWAYS the logged-in user's UUID, never taken from the form
   let r=await(prof.row?sb.from('profiles').update(vals).eq('id',uid):sb.from('profiles').insert({id:uid,...vals})).select(PCOLS).single();
@@ -284,9 +285,11 @@ const cloudForm=()=>{const d=prof.draft,dis=prof.loading||prof.saving?' disabled
 <form data-form="profile" novalidate><label class="f" for="cn">Full name</label><input id="cn" type="text" autocomplete="name" maxlength="100" data-s="cp" data-f="full_name" value="${E(d.full_name)}"${dis}>
 <label class="f">Blood group</label><div class="g4">${BG.map(b=>`<button type="button" class="ch${d.blood_group===b?' on':''}" data-a="cbg" data-v="${b}"${dis}>${b}</button>`).join('')}</div>
 <label class="f" for="cc">City</label><input id="cc" type="text" autocomplete="address-level2" maxlength="100" data-s="cp" data-f="city" value="${E(d.city)}"${dis}>
+<label class="f" for="cphone">Phone number</label><input id="cphone" type="text" inputmode="tel" autocomplete="tel" maxlength="20" data-s="cp" data-f="phone" value="${E(d.phone)}"${dis}>
+<div class="sw"><b class="gr">Available to donate</b><label class="tg"><input type="checkbox" data-s="cp" data-f="available_to_donate"${d.available_to_donate?' checked':''}${dis} aria-label="Available to donate"><span></span></label></div>
 <div class="two"><div><label class="f" for="ca">Age (years)</label><input id="ca" type="number" min="18" max="120" step="1" data-s="cp" data-f="age" value="${E(d.age)}"${dis}></div><div><label class="f" for="cw">Weight (kg)</label><input id="cw" type="number" min="30" max="300" step="0.1" data-s="cp" data-f="weight_kg" value="${E(d.weight_kg)}"${dis}></div></div>
 ${msgBox(prof)}<button class="btn w" type="submit"${dis}>${prof.saving?'Saving…':prof.row?'Update profile':'Save profile'}</button></form></div>
-<div class="card"><p class="mu"><b>Not stored in the cloud yet:</b> last donation date, health screening, availability and alert preferences — the existing table has no columns for them. Donor matching, requests, alerts and the dashboard remain demo-only.</p></div>`};
+<div class="card"><p class="mu">Your name, blood group, city, phone, age, weight and availability are saved to your own Supabase profile. Requests, donor matching, emergency alerts and the dashboard still use demo-only sample data.</p></div>`};
 V.donor=()=>{
  if(!auth.user)return`<div class="card"><p class="mu" style="margin:0"><b>Sample data.</b> ${sb?'The donors below are demo records. <a class="lk" href="#account">Log in</a> to save a real profile to your account.':'Cloud sign-in is unavailable, so only demo records are shown.'}</p></div>`+demoDonor();
  if(dmode===null)dmode='cloud';
