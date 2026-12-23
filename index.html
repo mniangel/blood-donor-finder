@@ -95,13 +95,48 @@ const match=r=>{const h=hn(r.hid);return S.donors.filter(d=>REC[r.bg].includes(d
 let rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''},dd,dh='gc',tm;
 const loadDD=()=>{dd={...S.donors[S.viewer]}};loadDD();
 const toast=m=>{tt.textContent=m;tt.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>tt.classList.remove('on'),2400)};
-const N=[['request','🩸','Request'],['matches','📋','Matches'],['donor','👤','Donor'],['alert','🔔','Alerts'],['dashboard','🗺️','Dashboard']];
+const N=[['request','🩸','Request'],['matches','📋','Matches'],['donor','👤','Donor'],['search','🔎','Find Donors'],['alert','🔔','Alerts'],['dashboard','🗺️','Dashboard']];
 const T={home:'Blood Donor Finder — Find compatible donors fast',request:'New Blood Request — Blood Donor Finder',matches:'Matched Donors — Blood Donor Finder',donor:'Donor Profile — Blood Donor Finder',alert:'Donor Alert — Blood Donor Finder',dashboard:'Map & Admin Dashboard — Blood Donor Finder',account:'Account — Blood Donor Finder'};
 const V={};
 V.home=()=>`<section class="hero"><div class="k">Emergency blood matching</div><h1>Blood Donor Finder</h1><p class="sub">Finding the right donor, near the hospital, in minutes.</p>
 <div class="hc"><a class="card big" href="#request"><div class="em">🩸</div><h2>Request Blood</h2><p class="mu">Create an emergency request and alert compatible donors nearby.</p><b class="rd">Continue as Requester →</b></a>
 <a class="card big" href="#donor"><div class="em">🤝</div><h2>Donate Blood</h2><p class="mu">Manage your donor profile, availability and incoming alerts.</p><b class="rd">Continue as Donor →</b></a></div>
 <a class="lk" href="#dashboard">Open map &amp; admin dashboard</a></section>`;
+V.search=()=>`
+<div class="k">Find a donor</div>
+<h1>Search available donors</h1>
+<p class="sub">Find donors by blood group and city.</p>
+
+<div class="card">
+  <label class="f" for="searchBg">Blood group</label>
+  <select id="searchBg" data-s="ds" data-f="blood_group">
+    <option value="">Select blood group</option>
+    ${BG.map(b=>`<option value="${b}"${donorSearch.blood_group===b?' selected':''}>${b}</option>`).join('')}
+  </select>
+
+  <label class="f" for="searchCity">City</label>
+  <input id="searchCity" type="text" maxlength="100"
+    placeholder="e.g. Mumbai"
+    data-s="ds" data-f="city"
+    value="${E(donorSearch.city)}">
+
+  <button class="btn w" data-a="searchDonors"${donorSearch.loading?' disabled':''}>
+    ${donorSearch.loading?'Searching…':'Search donors'}
+  </button>
+</div>
+
+${donorSearch.error?`<div class="card er">${E(donorSearch.error)}</div>`:''}
+
+${donorSearch.searched?donorSearch.results.length?
+  `<div class="card"><h2>Available donors (${donorSearch.results.length})</h2>
+  ${donorSearch.results.map(d=>`
+    <div class="row">
+      <b>${E(d.full_name)}</b>
+      <span>${E(d.blood_group)}</span>
+      <span class="mu">${E(d.city)}</span>
+    </div>`).join('')}</div>`
+  :`<div class="card"><p class="mu">No donors found.</p></div>`
+:''}`;
 V.request=()=>`<div class="k">Requester</div><h1>New blood request</h1><p class="sub">We’ll rank compatible, nearby and eligible donors instantly.</p>
 <div class="card"><label class="f" for="pid">Patient / request ID</label><input id="pid" type="text" data-s="rq" data-f="pid" value="${E(rq.pid)}" placeholder="e.g. REQ-1042" autocomplete="off">${rq.err?`<div class="er">${rq.err}</div>`:''}
 <label class="f">Blood group</label><div class="g4">${BG.map(b=>`<button class="ch${rq.bg===b?' on':''}" data-a="rbg" data-v="${b}">${b}</button>`).join('')}</div>
@@ -178,6 +213,54 @@ acc:d=>{const r=S.reqs.find(x=>x.id===+d.id);r.ok.push(S.viewer);if(r.ok.length>
 no:d=>{S.reqs.find(x=>x.id===+d.id).no.push(S.viewer);save();render()},
 dh:d=>{dh=d.id;render()},ver:d=>{S.donors[+d.id].ver=true;save();render();toast('Marked demo verified')},
 hv:d=>{S.hv[d.id]=S.hv[d.id]?0:1;save();render()},
+searchDonors:async()=>{
+  const bg=donorSearch.blood_group;
+  const city=donorSearch.city.trim();
+
+  if(!auth.user){
+    donorSearch.error='Please log in to search available donors.';
+    donorSearch.searched=false;
+    render();
+    return;
+  }
+
+  if(!bg||!city){
+    donorSearch.error='Select a blood group and enter a city.';
+    donorSearch.searched=false;
+    render();
+    return;
+  }
+
+  if(!sb){
+    donorSearch.error='Supabase is unavailable. Please try again later.';
+    render();
+    return;
+  }
+
+  donorSearch.loading=true;
+  donorSearch.error='';
+  donorSearch.searched=false;
+  render();
+
+  try{
+    const{data,error}=await sb
+      .from('profiles')
+      .select('full_name,blood_group,city')
+      .eq('blood_group',bg)
+      .ilike('city',city)
+      .eq('available_to_donate',true);
+
+    if(error)throw error;
+
+    donorSearch.results=data||[];
+    donorSearch.searched=true;
+  }catch(e){
+    donorSearch.error='Search failed: '+friendly(e);
+  }finally{
+    donorSearch.loading=false;
+    render();
+  }
+},
 reset:()=>{S=fresh();rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''};loadDD();save();render();toast('Demo data reset')}};
 // ================= Supabase: authentication + the user's OWN donor profile =================
 // Only the publishable key is used here. It is safe in browsers because Row Level Security on
@@ -190,6 +273,7 @@ try{if(window.supabase&&window.supabase.createClient)sb=window.supabase.createCl
 catch(e){console.warn('Supabase client could not be created; running in demo mode only.')}
 const auth={user:null,ready:!sb,mode:'login',email:'',pw:'',pw2:'',busy:false,msg:'',kind:''};
 const blankDraft={full_name:'',blood_group:'',city:'',age:'',weight_kg:'',phone:'',available_to_donate:false};
+const donorSearch={blood_group:'',city:'',results:[],loading:false,searched:false,error:''};
 const prof={loading:false,saving:false,loaded:false,row:null,draft:{...blankDraft},msg:'',kind:''};
 let dmode=null; // which donor tab is open once logged in: 'cloud' | 'demo'
 const say=(o,m,k)=>{o.msg=m;o.kind=k};
@@ -324,6 +408,10 @@ if(/error_description=/.test(bootHash)){const p=new URLSearchParams(bootHash.sli
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(t&&t.tagName!=='SELECT'&&A[t.dataset.a])A[t.dataset.a](t.dataset)});
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.dataset.s==='ds'&&t.dataset.f){
+  donorSearch[t.dataset.f]=t.value;
+  return;
+}
   if(t.dataset.s==='cp'&&t.dataset.f){
     prof.draft[t.dataset.f]=t.value;
     say(prof,'','');
@@ -338,6 +426,10 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{const t=e.target,f=t.dataset.f;if(!f)return;
 const v=t.type==='checkbox'?t.checked:t.type==='number'?(t.value===''?0:+t.value):t.value;
+if(t.dataset.s==='ds'){
+  donorSearch[f]=v;
+  return;
+}
 if(t.dataset.s==='acc'){auth[f]=v;return}if(t.dataset.s==='cp'){prof.draft[f]=v;return}if(t.dataset.s==='rq'){rq[f]=v;rq.err='';const er=$('.er');if(er)er.remove();if(f==='sos')render()}
 else{dd[f]=v;const el=$('#elig'),g=$('#gap');if(el)el.innerHTML=eligHTML(dd);if(g)g.textContent=gapText(dd)}});
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
