@@ -92,7 +92,10 @@ const cur=()=>S.reqs.find(r=>r.id===S.cur);
 const canAlert=(d,r)=>d.av&&d.al&&st(d)!=='ne'&&REC[r.bg].includes(d.bg);
 const tier={dv:0,pe:1,pv:2};
 const match=r=>{const h=hn(r.hid);return S.donors.filter(d=>REC[r.bg].includes(d.bg)&&st(d)!=='ne').sort((a,b)=>(b.av-a.av)||(tier[st(a)]-tier[st(b)])||((b.bg===r.bg)-(a.bg===r.bg))||(dist(a,h)-dist(b,h)))};
-let rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''},dd,dh='gc',tm;
+let rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''},activeRequest=null,dd,dh='gc',tm;
+let matchedDonors=[];
+let matchLoading=false;
+let matchError='';
 const loadDD=()=>{dd={...S.donors[S.viewer]}};loadDD();
 const toast=m=>{tt.textContent=m;tt.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>tt.classList.remove('on'),2400)};
 const N=[['request','🩸','Request'],['matches','📋','Matches'],['donor','👤','Donor'],['search','🔎','Find Donors'],['alert','🔔','Alerts'],['dashboard','🗺️','Dashboard']];
@@ -145,12 +148,88 @@ V.request=()=>`<div class="k">Requester</div><h1>New blood request</h1><p class=
 <div class="sos">${pill('rd','SOS')}<div class="gr"><b>Emergency / SOS</b><div class="mu">${rq.sos?'Priority alerts enabled for this request':'Standard request — donors are alerted manually'}</div></div><label class="tg"><input type="checkbox" data-s="rq" data-f="sos"${rq.sos?' checked':''} aria-label="Emergency SOS"><span></span></label></div>
 <button class="btn w" data-a="submit">Submit Request</button></div>`;
 const rowBtn=(d,r)=>r.ok.includes(d.id)?pill('gn','Accepted'):r.no.includes(d.id)?pill('gy','Declined'):r.al.includes(d.id)?pill('rd','Alerted'):!d.av?pill('gy','Unavailable'):!d.al?pill('gy','Alerts off'):`<button class="btn s" data-a="alert1" data-id="${d.id}">Alert</button>`;
-V.matches=()=>{const r=cur();if(!r)return`<div class="empty"><h1>No active request</h1><p class="sub">Create a blood request to see matched donors.</p><a class="btn" href="#request">Create request</a></div>`;
-const h=hn(r.hid),ms=match(r);
-return`<div class="k">Requester</div><h1>Matched donors</h1><p class="sub">Ranked by availability, eligibility and distance.</p>
-<div class="card"><div class="row"><div class="ba">${r.bg}</div><div class="gr"><b>${E(r.pid)}</b> ${r.sos?pill('rd','SOS'):''}<div class="mu">${r.units} unit${r.units>1?'s':''} · ${h.name} · ${r.ok.length}/${r.units} confirmed</div></div>${pill(r.status==='open'?'gn':'gy',r.status==='open'?'Open':'Matched')}</div>
-<div class="btns"><button class="btn s" data-a="alertall">Alert all available</button><button class="btn s o" data-a="done">Mark fulfilled</button></div></div>
-<div class="card">${ms.length?ms.map(d=>`<div class="row${d.av?'':' dim'}"><div class="ba">${d.bg}</div><div class="gr"><b>${E(d.name)}</b><div class="mu">${km(dist(d,h))} away · ${d.bg===r.bg?'Exact match':'Compatible'}</div>${pill(st(d),SL[st(d)])}</div>${rowBtn(d,r)}</div>`).join(''):'<p class="mu">No compatible eligible donors found.</p>'}</div>`};
+async function loadMatchedDonors(){
+  if(!activeRequest)return;
+
+  matchLoading=true;
+  matchError='';
+  matchedDonors=[];
+  render();
+
+  try{
+    const compatibleGroups=REC[activeRequest.blood_group];
+
+    const{data,error}=await sb
+      .from('profiles')
+      .select('id,full_name,blood_group,city')
+      .in('blood_group',compatibleGroups)
+      .eq('available_to_donate',true);
+
+    if(error)throw error;
+
+    matchedDonors=data||[];
+
+  }catch(e){
+    console.error('DONOR MATCHING ERROR:',e);
+    matchError='Could not load donors: '+friendly(e);
+  }finally{
+    matchLoading=false;
+    if(location.hash==='#matches')render();
+  }
+}
+V.matches=()=>{
+  const r=activeRequest;
+
+  if(!r)return `<div class="empty">
+    <h1>No active request</h1>
+    <p class="sub">Submit a blood request to see its details.</p>
+    <a class="btn" href="#request">Create request</a>
+  </div>`;
+
+  const h=hn(r.hospital_id);
+
+  return `<div class="k">Requester</div>
+    <h1>Blood request</h1>
+    <p class="sub">Your request has been saved successfully.</p>
+
+    <div class="card">
+      <div class="row">
+        <div class="ba">${r.blood_group}</div>
+        <div class="gr">
+          <b>${E(r.patient_request_id)}</b>
+          ${r.is_emergency?pill('rd','SOS'):''}
+          <div class="mu">
+            ${r.units_required} units · ${h.name}
+          </div>
+        </div>
+        ${pill('gn','Saved')}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Compatible donors</h3>
+
+      ${matchLoading?'<p class="mu">Searching available donors...</p>':''}
+
+      ${matchError?`<p class="er">${E(matchError)}</p>`:''}
+
+      ${!matchLoading&&!matchError&&matchedDonors.length===0?
+        '<p class="mu">No available compatible donors found.</p>':''}
+
+      ${matchedDonors.map(d=>`
+        <div class="row" style="padding:12px 0;border-bottom:1px solid var(--line)">
+          <div class="ba">${E(d.blood_group)}</div>
+          <div class="gr">
+            <b>${E(d.full_name)}</b>
+            <div class="mu">${E(d.city)}</div>
+          </div>
+          ${pill('gn','Available')}
+        </div>
+      `).join('')}
+    </div>
+
+    <p class="mu">Matches are based on blood-group compatibility and donor availability. Notifications are not connected yet.</p>`;
+};
 const eligHTML=d=>{const s=st(d);return`<div class="row" style="flex-wrap:wrap"><b class="gr" style="flex-basis:200px">Preliminary eligibility (private to you)</b>${pill(s,SL[s])}</div><p class="mu">Checks: age 18–65, weight ≥ 50 kg, 90+ days since last donation, health screening. This is not a medical decision — final approval is made by qualified blood-bank staff. Height/BMI are not used.</p>`};
 const gapText=d=>d.last&&!isNaN(Date.parse(d.last))?`${days(d)} days since last donation (as of today, UTC)`:'No previous donation recorded';
 const demoDonor=()=>{const sc=[['n','Not started'],['p','Passed'],['f','Failed']];return`<div class="k">Donor</div><h1>Your donor profile</h1><p class="sub">Keep your availability updated so we can reach you in an emergency.</p>
@@ -198,11 +277,66 @@ bn.innerHTML=v==='home'?'':N.map(([k,i,l])=>`<a href="#${k}"${cp(k)}><span>${i}<
 app.className=v==='dashboard'?'wide':'';app.innerHTML=V[v]()+NOTE;document.title=T[v]}
 const A={
 rbg:d=>{rq.bg=d.v;render()},less:()=>{rq.units=Math.max(1,rq.units-1);render()},more:()=>{rq.units=Math.min(10,rq.units+1);render()},
-submit:()=>{if(!rq.pid.trim()){rq.err='Enter a patient or request ID.';render();$('#pid').focus();return}
-const r={id:S.n++,pid:rq.pid.trim(),bg:rq.bg,units:rq.units,hid:rq.hid,sos:rq.sos,status:'open',al:[],ok:[],no:[]};
-if(r.sos)S.donors.forEach(d=>{if(canAlert(d,r))r.al.push(d.id)});
-S.reqs.unshift(r);S.cur=r.id;save();rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''};
-toast(r.sos?`Demo: ${r.al.length} donor${r.al.length===1?'':'s'} marked as alerted`:'Request created');location.hash='matches'},
+
+submit:async()=>{
+  if(!rq.pid.trim()){
+    rq.err='Enter a patient or request ID.';
+    render();
+    $('#pid').focus();
+    return;
+  }
+
+  if(!auth.user){
+    rq.err='Please log in before submitting a request.';
+    render();
+    return;
+  }
+
+  if(!sb){
+    rq.err='Supabase is unavailable. Please try again.';
+    render();
+    return;
+  }
+
+  rq.err='';
+
+  try{
+  const {data: userCheck, error: userError} = await sb.auth.getUser();
+
+  console.log('App user ID:', auth.user?.id);
+  console.log('Supabase user ID:', userCheck.user?.id);
+  console.log('Auth check error:', userError);
+
+  const{data,error}=await sb
+    .from('requests')
+    .insert({
+      requester_id:auth.user.id,
+      patient_request_id:rq.pid.trim(),
+      blood_group:rq.bg,
+      units_required:rq.units,
+      hospital_id:rq.hid,
+      is_emergency:rq.sos
+    })
+    .select()
+    .single();
+
+  if(error)throw error;
+
+  activeRequest=data;
+
+  if(error)throw error;
+
+  activeRequest=data;
+
+  rq={pid:'',bg:'O-',units:2,hid:'gc',sos:true,err:''};
+  location.hash='matches';
+loadMatchedDonors();
+toast('Blood request submitted successfully!');
+}catch(e){
+  rq.err='Request failed: '+friendly(e);
+  render();
+}
+},
 alert1:d=>{cur().al.push(+d.id);save();render();toast('Demo alert recorded')},
 alertall:()=>{const r=cur();let n=0;S.donors.forEach(d=>{if(canAlert(d,r)&&!r.al.includes(d.id)){r.al.push(d.id);n++}});save();render();toast(n?`Demo: ${n} donor${n===1?'':'s'} marked as alerted`:'No more donors to alert')},
 done:()=>{cur().status='matched';save();render();toast('Request marked fulfilled')},
@@ -250,7 +384,10 @@ searchDonors:async()=>{
       .ilike('city',city)
       .eq('available_to_donate',true);
 
-    if(error)throw error;
+    if(error){
+  console.error('REQUEST INSERT ERROR:',error);
+  throw error;
+}
 
     donorSearch.results=data||[];
     donorSearch.searched=true;
